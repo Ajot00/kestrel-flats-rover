@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>KESTREL FLATS — solar rover survey</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  .hidden { display: none !important; }
+  html, body { background: #1a0e06; height: 100%; overflow: hidden; }
+  body { font-family: ui-monospace, Menlo, Consolas, monospace; color: #ffe9c9; }
+  #wrap { position: relative; width: 1280px; height: 800px; margin: 0 auto; }
+  canvas#game-canvas { display: block; width: 1280px; height: 800px; background: #8a4526; }
+
+  .panel { position: absolute; background: rgba(16, 8, 3, 0.78); border: 1px solid rgba(232, 176, 106, 0.45);
+    border-radius: 6px; padding: 8px 10px; font-size: 12px; line-height: 1.45; }
+  .panel h3 { font-size: 11px; letter-spacing: 2px; color: #e8b06a; margin-bottom: 4px; }
+
+  /* Top HUD bar */
+  #hud-top { top: 8px; left: 8px; right: 8px; display: flex; gap: 14px; align-items: center; padding: 7px 12px; }
+  .bar { width: 150px; }
+  .bar .label { font-size: 11px; letter-spacing: 1px; }
+  .bar .track { height: 10px; background: rgba(255,255,255,0.12); border-radius: 3px; overflow: hidden; margin-top: 2px; }
+  .bar .fill { height: 100%; width: 100%; transition: width 0.2s; }
+  .fill.ok { background: #7fd47f; } .fill.warn { background: #e8b13c; } .fill.bad { background: #e85a3c; }
+  #clock-phase { font-size: 13px; font-weight: bold; color: #ffd27f; min-width: 130px; }
+  #clock-time { font-size: 12px; }
+  #clock-fill { height: 4px; background: #ffd27f; width: 0; margin-top: 3px; border-radius: 2px; }
+  .clockbox { min-width: 150px; }
+  #science-text { font-weight: bold; color: #7fd4e8; }
+  #dist-text.warn { color: #ff8a6a; font-weight: bold; }
+  #storm-text { font-weight: bold; }
+  #storm-text.warn { color: #ffb13c; }
+  #storm-text.live { color: #ff6a4a; }
+
+  /* Mission log, left */
+  #missions { top: 64px; left: 8px; width: 248px; max-height: 330px; overflow: hidden; }
+  #mission-list { list-style: none; }
+  #mission-list li { padding: 3px 0; border-bottom: 1px solid rgba(232,176,106,0.15); color: #d8c0a0; }
+  #mission-list li.active { color: #ffe9c9; }
+  #mission-list li.done { color: #7fd47f; text-decoration: none; }
+  #mission-list .m-mark { color: #e8b06a; margin-right: 2px; }
+  #mission-list .m-num { color: #e8b06a; }
+  #mission-list .m-prog { float: right; color: #7fd4e8; }
+  #mission-list .m-desc { font-size: 10px; color: #a89078; margin-left: 16px; }
+
+  /* Discovery log, right */
+  #discoveries { top: 64px; right: 8px; width: 300px; max-height: 250px; overflow: hidden; }
+  #log-list { list-style: none; }
+  #log-list li { padding: 3px 0; border-bottom: 1px solid rgba(232,176,106,0.15); }
+  #log-list .log-time { color: #7fd4e8; }
+
+  /* Minimap, bottom left */
+  #minimap-wrap { left: 8px; bottom: 8px; padding: 6px; }
+  #minimap { display: block; }
+
+  /* Context prompt, bottom centre */
+  #prompt { bottom: 10px; left: 50%; transform: translateX(-50%); padding: 6px 14px; font-size: 13px;
+    color: #ffd27f; display: none; white-space: nowrap; }
+  #prompt.show { display: block; }
+
+  /* Centre banner */
+  #banner { top: 34%; left: 50%; transform: translate(-50%, -50%) scale(0.95); text-align: center;
+    padding: 14px 28px; opacity: 0; pointer-events: none; transition: opacity 0.25s, transform 0.25s; }
+  #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  #banner-title { font-size: 26px; letter-spacing: 4px; color: #ffd27f; }
+  #banner-sub { font-size: 13px; color: #ffe9c9; margin-top: 4px; }
+
+  /* Upgrade shop */
+  #upgrade-panel { top: 50%; left: 50%; transform: translate(-50%, -50%); width: 420px; padding: 14px 16px; z-index: 5; }
+  #upgrade-panel h3 { font-size: 14px; }
+  #upgrade-list { list-style: none; margin-top: 6px; }
+  #upgrade-list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid rgba(232,176,106,0.15); }
+  #upgrade-list li b { min-width: 170px; }
+  #upgrade-list li span { flex: 1; font-size: 11px; color: #a89078; }
+  #upgrade-list button { background: #2a4a7a; color: #fff; border: 1px solid #7fb8e8; border-radius: 4px;
+    padding: 5px 9px; font: inherit; font-size: 11px; cursor: pointer; }
+  #upgrade-list button:disabled { background: #3a2a1a; color: #8a7a68; border-color: #5a4a38; cursor: default; }
+  #upgrade-list li.owned b { color: #7fd47f; }
+  #upgrade-hint { margin-top: 8px; font-size: 11px; color: #e8b06a; }
+
+  /* Full screens */
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; background: rgba(10, 5, 2, 0.72); z-index: 10; }
+  .screen.hidden { display: none; }
+  .screen h1 { font-size: 54px; letter-spacing: 10px; color: #ffd27f; text-shadow: 0 0 24px rgba(255, 180, 80, 0.5); }
+  .screen h2 { font-size: 15px; letter-spacing: 3px; color: #e8b06a; margin-top: 6px; }
+  .screen p { margin-top: 18px; font-size: 14px; line-height: 1.8; color: #ffe9c9; max-width: 640px; }
+  .screen .keys { color: #7fd4e8; }
+  .screen .cta { margin-top: 26px; font-size: 16px; color: #ffd27f; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+  #gameover-stats { margin-top: 16px; font-size: 14px; line-height: 1.8; }
+  .go-reason { color: #ff8a6a; }
+  #title-screen .foot { margin-top: 22px; font-size: 11px; color: #a89078; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game-canvas" width="1280" height="800"></canvas>
+
+  <div id="hud-top" class="panel">
+    <div class="bar"><div class="label" id="battery-text">BATTERY 100/100</div><div class="track"><div id="battery-fill" class="fill ok"></div></div></div>
+    <div class="bar"><div class="label" id="hull-text">HULL 100%</div><div class="track"><div id="hull-fill" class="fill ok"></div></div></div>
+    <div class="clockbox"><div id="clock-phase">DAWN · SOL 1</div><div id="clock-time">5:00 LEFT</div><div id="clock-fill"></div></div>
+    <div id="science-text">SCIENCE 0</div>
+    <div id="samples-text">CORES 0</div>
+    <div id="dist-text">LANDER 0u</div>
+    <div id="storm-text" class="storm"></div>
+  </div>
+
+  <div id="missions" class="panel">
+    <h3 id="mission-count">CONTRACTS 0/10</h3>
+    <ul id="mission-list"></ul>
+  </div>
+
+  <div id="discoveries" class="panel">
+    <h3>DISCOVERY LOG</h3>
+    <ul id="log-list"></ul>
+  </div>
+
+  <div id="minimap-wrap" class="panel"><canvas id="minimap" width="210" height="158"></canvas></div>
+
+  <div id="prompt" class="panel"></div>
+
+  <div id="banner" class="panel"><div id="banner-title"></div><div id="banner-sub"></div></div>
+
+  <div id="upgrade-panel" class="panel hidden">
+    <h3>LANDER WORKSHOP — UPGRADES</h3>
+    <ul id="upgrade-list"></ul>
+    <div id="upgrade-hint"></div>
+  </div>
+
+  <div id="title-screen" class="screen">
+    <h1>KESTREL FLATS</h1>
+    <h2>SOLAR ROVER SURVEY — 10 CONTRACTS · 40+ SITES · ONE SOL OF DAYLIGHT</h2>
+    <p>Drive the survey rover across the rust desert. Drill core samples at
+    mineral veins, scan for hidden anomalies, recover the lost probe Vostok-9 —
+    and drive home to the lander before nightfall freezes your batteries.
+    Richer veins lie farther out. Every kilometre out is a kilometre back in the dark.</p>
+    <p class="keys">WASD / ARROWS — drive &nbsp;·&nbsp; SPACE — drill &nbsp;·&nbsp; E / CLICK — scan ping<br>
+    U — upgrades at the lander &nbsp;·&nbsp; P — pause &nbsp;·&nbsp; M — mute</p>
+    <div class="cta">CLICK OR PRESS ENTER TO START THE SOL</div>
+    <div class="foot">All art drawn in code · all sound synthesized · no network · seed <span id="seed-label"></span></div>
+  </div>
+
+  <div id="pause-screen" class="screen hidden">
+    <h1>PAUSED</h1>
+    <p>Press P to keep driving.</p>
+  </div>
+
+  <div id="gameover-screen" class="screen hidden">
+    <h1>ROVER LOST</h1>
+    <div id="gameover-stats"></div>
+    <div class="cta">PRESS R TO RUN IT BACK</div>
+  </div>
+</div>
+<script type="module" src="./js/main.js"></script>
+<script>
+  // Seed label on the title screen (world-gen only, no game state).
+  document.getElementById('seed-label').textContent =
+    (new URLSearchParams(location.search).get('seed') || '20261204');
+</script>
+</body>
+</html>
