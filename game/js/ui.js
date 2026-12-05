@@ -3,6 +3,13 @@
 // log, the discovery log with sol timestamps, the lander upgrade shop,
 // and the title / pause / game-over screens. All numbers come from the
 // live game state, so every figure on screen is backed by code.
+//
+// Clipping rules (fixed 6 Des): a panel never shows a half-cut line.
+// The discovery log drops whole oldest entries until the list fits the
+// space under its header, and the contracts panel is tall enough for all
+// ten rows. The centre banner and the upgrade shop never share the
+// screen: opening the shop dismisses a live banner, and a banner that
+// fires while the shop is open waits until the shop closes.
 
 import { CONFIG, phaseAt, distanceToLander } from './config.js';
 import { drawMinimap } from './render.js';
@@ -12,7 +19,7 @@ import { carriedTotal } from './economy.js';
 const $ = (id) => document.getElementById(id);
 
 export function createUI() {
-  return {
+  const ui = {
     batteryFill: $('battery-fill'),
     batteryText: $('battery-text'),
     hullFill: $('hull-fill'),
@@ -24,8 +31,10 @@ export function createUI() {
     samplesText: $('samples-text'),
     distText: $('dist-text'),
     stormText: $('storm-text'),
+    missionsPanel: $('missions'),
     missionList: $('mission-list'),
     missionCount: $('mission-count'),
+    discoveriesPanel: $('discoveries'),
     logList: $('log-list'),
     prompt: $('prompt'),
     banner: $('banner'),
@@ -40,7 +49,15 @@ export function createUI() {
     gameoverScreen: $('gameover-screen'),
     gameoverStats: $('gameover-stats'),
     bannerTimer: 0,
+    pendingBanner: null, // a banner that fired while the shop was open
   };
+  // Contracts panel: ten rows at the compact line-height below measure
+  // ~370px of list + ~36px of header and padding, so 440px holds every
+  // contract whole with room to spare. The minimap starts near y=620,
+  // so the panel (top 64 + 440 = 504) never reaches it.
+  ui.missionsPanel.style.maxHeight = '440px';
+  ui.missionList.style.lineHeight = '1.35';
+  return ui;
 }
 
 // Sol timestamp for the discovery log, e.g. "SOL 2 · T+03:41".
@@ -51,22 +68,63 @@ export function solStamp(weather) {
   return `SOL ${weather.sol} · T+${mm}:${ss}`;
 }
 
+// Height available for log rows: the panel's own height minus its
+// header and its top/bottom padding.
+function logAvailableHeight(ui) {
+  const panel = ui.discoveriesPanel;
+  const head = panel.querySelector('h3');
+  const headH = head ? head.offsetHeight + 4 : 20; // h3 + its bottom margin
+  return panel.clientHeight - headH - 16; // panel padding is 8px top + 8px bottom
+}
+
 // Append one line to the discovery log (newest on top, max 8 kept).
+// Only whole lines ever show: after prepending, drop the oldest rows
+// until the list fits the space under the header. Removing whole <li>
+// rows can never leave a half-cut line at the panel's bottom edge.
 export function addLog(ui, weather, text) {
   const li = document.createElement('li');
   li.innerHTML = `<span class="log-time">${solStamp(weather)}</span> ${text}`;
   ui.logList.prepend(li);
+  const avail = logAvailableHeight(ui);
+  // If layout is not measurable yet (avail <= 0, e.g. before the first
+  // paint), skip the fit-trim only: the next log line re-checks with
+  // real numbers, and the 8-entry cap below still applies.
+  if (avail > 0) {
+    while (ui.logList.children.length > 1 && ui.logList.scrollHeight > avail) {
+      ui.logList.removeChild(ui.logList.lastChild);
+    }
+  }
   while (ui.logList.children.length > 8) ui.logList.removeChild(ui.logList.lastChild);
+}
+
+// Dismiss the centre banner right now (used when the shop opens).
+export function hideBanner(ui) {
+  ui.banner.classList.remove('show');
+  ui.bannerTimer = 0;
 }
 
 // A big centre banner (mission complete, storm warning...), fades after
 // 5 s: banners carry the news of the run, and the driver needs time to
-// read one while the rover is still moving.
+// read one while the rover is still moving. If the upgrade shop is open
+// the banner waits instead of colliding with it — it is shown when the
+// shop closes.
 export function showBanner(ui, title, sub) {
+  if (!ui.upgradePanel.classList.contains('hidden')) {
+    ui.pendingBanner = { title, sub: sub || '' };
+    return;
+  }
   ui.bannerTitle.textContent = title;
   ui.bannerSub.textContent = sub || '';
   ui.banner.classList.add('show');
   ui.bannerTimer = 5;
+}
+
+// Show a banner that was held back while the shop was open, if any.
+export function showPendingBanner(ui) {
+  if (!ui.pendingBanner) return;
+  const { title, sub } = ui.pendingBanner;
+  ui.pendingBanner = null;
+  showBanner(ui, title, sub);
 }
 
 export function updateHUD(ui, state, dt) {

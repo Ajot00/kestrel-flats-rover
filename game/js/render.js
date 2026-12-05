@@ -2,6 +2,13 @@
 // ground (pre-rendered once per seed), craters, mesas, veins, the named
 // sites, the lander, the rover with its dust and headlights, scan rings,
 // and the day/night + storm light. No images, no external assets.
+//
+// Drill beam (fixed 6 Des): the old 3px gold line from rover to vein was
+// invisible when the rover sat on top of the vein — the beam is now a
+// layered shaft (wide halo + bright shaft + white-hot core) from the
+// rover's nose to the bit, with a pulsing impact glow, bright sparks
+// thrown off the bit, and a thicker progress arc, so drilling reads at
+// a glance in any screenshot.
 
 import { CONFIG, phaseAt } from './config.js';
 import { noise2 } from './random.js';
@@ -172,20 +179,59 @@ export function drawWorld(ctx, state, camera, view) {
   // The rover.
   drawRover(ctx, rover, drill, light, storm, state.time);
 
-  // Drill beam + progress arc while drilling.
+  // Drill beam + progress arc while drilling. The rover parks on top of
+  // the vein, so a bare line from rover to vein is hidden under the
+  // sprite: instead the beam is a layered shaft from the rover's nose to
+  // the bit, with a pulsing impact glow, bright sparks thrown off the
+  // bit, and a thick progress ring — drilling must read at a glance.
   if (drill.active && drill.vein) {
     const v = drill.vein;
-    ctx.strokeStyle = '#ffd27f';
-    ctx.lineWidth = 3;
+    const nx = rover.x + Math.cos(rover.angle) * 22;
+    const ny = rover.y + Math.sin(rover.angle) * 22;
+    // Impact glow at the bit, pulsing with the drill.
+    const pulse = 0.7 + Math.sin(state.time * 6) * 0.3;
+    const glow = ctx.createRadialGradient(v.x, v.y, 4, v.x, v.y, 52);
+    glow.addColorStop(0, `rgba(255,220,130,${0.55 * pulse})`);
+    glow.addColorStop(1, 'rgba(255,210,127,0)');
+    ctx.fillStyle = glow;
     ctx.beginPath();
-    ctx.moveTo(rover.x, rover.y);
-    ctx.lineTo(v.x, v.y);
+    ctx.arc(v.x, v.y, 52, 0, Math.PI * 2);
+    ctx.fill();
+    // Beam: wide soft halo, bright shaft, white-hot core.
+    ctx.lineCap = 'round';
+    const beam = [[14, 'rgba(255,190,90,0.30)'], [7, '#ffd27f'], [3, '#fff3c9']];
+    for (const [w, c] of beam) {
+      ctx.strokeStyle = c;
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(nx, ny);
+      ctx.lineTo(v.x, v.y);
+      ctx.stroke();
+    }
+    // Sparks: bright chips thrown off the bit, animated by the clock.
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.399 + state.time * 2.5;
+      const r = 20 + ((i * 37 + state.time * 110) % 46);
+      const sx = v.x + Math.cos(a) * r;
+      const sy = v.y + Math.sin(a) * r;
+      ctx.fillStyle = i % 3 ? 'rgba(255,210,127,0.95)' : 'rgba(255,255,255,0.95)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, i % 4 === 0 ? 3.5 : 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Progress arc: thick gold outside, white inside. Radius 40 clears
+    // the vein label (drawn at +26) and rings the rover itself.
+    ctx.strokeStyle = 'rgba(255,210,127,0.6)';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(v.x, v.y, 40, -Math.PI / 2, -Math.PI / 2 + drill.progress * Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(v.x, v.y, 26, -Math.PI / 2, -Math.PI / 2 + drill.progress * Math.PI * 2);
+    ctx.arc(v.x, v.y, 40, -Math.PI / 2, -Math.PI / 2 + drill.progress * Math.PI * 2);
     ctx.stroke();
+    ctx.lineCap = 'butt';
   }
 
   ctx.restore();

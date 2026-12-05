@@ -3,6 +3,11 @@
 // for all of it, the sun pays it back by day, and nightfall far from the
 // lander freezes hull and battery. State lives in one `game` object so
 // every module reads the same numbers the HUD shows.
+//
+// Banner/shop rule (fixed 6 Des): the centre banner and the lander
+// upgrade shop never share the screen. Opening the shop dismisses a live
+// banner at once; a banner that fires while the shop is open is held in
+// ui.pendingBanner and shown when the shop closes.
 
 import { CONFIG, daylightAt, distanceToLander } from './config.js';
 import { generateTerrain } from './terrain.js';
@@ -13,7 +18,7 @@ import { createWeather, updateWeather, secondsToStorm, currentPhase } from './we
 import { createMissions, updateMissions, completedCount } from './missions.js';
 import { createEconomy, bankSamples, newSol, buyUpgrade, batteryCap, solarRate, carriedTotal } from './economy.js';
 import { buildGroundCanvas, drawWorld } from './render.js';
-import { createUI, updateHUD, addLog, showBanner, renderUpgrades, showScreen } from './ui.js';
+import { createUI, updateHUD, addLog, showBanner, hideBanner, showPendingBanner, renderUpgrades, showScreen } from './ui.js';
 import { createInput, consumePressed, endFrame } from './input.js';
 import { createAudio, ensureAudio, updateAudio, playScanPing, playDiscovery, playDrillDone, playBump, playBuy, playStormHorn, setMuted } from './audio.js';
 
@@ -233,7 +238,7 @@ function updatePlaying(dt) {
   // --- banking at the lander ---
   if (distLander <= CONFIG.BANK_RADIUS && carriedTotal(economy) > 0) {
     const moved = bankSamples(economy, weather.time);
-    if (moved > 0) addLog(ui, weather, `BANKED ${moved} samples at the lander (total ${economy.bankedTotal}).`);
+    if (moved > 0) addLog(ui, game.weather, `BANKED ${moved} samples at the lander (total ${economy.bankedTotal}).`);
   }
 
   // --- site visits (contracts 4, 5, 9) ---
@@ -267,7 +272,15 @@ function updatePlaying(dt) {
   if (consumePressed(input, 'KeyU') && atLander) {
     game.upgradeOpen = !game.upgradeOpen;
     ui.upgradePanel.classList.toggle('hidden', !game.upgradeOpen);
-    if (game.upgradeOpen) renderUpgrades(ui, game);
+    if (game.upgradeOpen) {
+      // The banner and the shop never overlap: opening the shop
+      // dismisses a live banner at once.
+      hideBanner(ui);
+      renderUpgrades(ui, game);
+    } else {
+      // Closing the shop releases a banner that fired while it was open.
+      showPendingBanner(ui);
+    }
   }
   if (game.upgradeOpen) {
     for (let i = 0; i < CONFIG.UPGRADES.length; i++) {
@@ -283,6 +296,7 @@ function updatePlaying(dt) {
     if (!atLander) {
       game.upgradeOpen = false;
       ui.upgradePanel.classList.add('hidden');
+      showPendingBanner(ui);
     }
   }
 
